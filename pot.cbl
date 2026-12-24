@@ -58,6 +58,29 @@
              10 EV-MASK       BINARY-LONG UNSIGNED.
              10 EV-FD          BINARY-LONG.
              10 EV-PAD        BINARY-LONG.
+      *---------------------------------------------------------------
+      * Which worker gets a new connection: a classic BPF program on
+      * the SO_REUSEPORT group returns the number of the CPU that the
+      * connection came in on, modulo the number of workers. A worker
+      * then talks to the few clients on the same CPUs, not to all of
+      * them, and one wake-up of a client delivers several answers.
+      * A number with no listener falls back to the kernel's hash.
+      *---------------------------------------------------------------
+       01 K-ATTACH-CBPF       BINARY-LONG VALUE 51.
+       01 K-FPROG-LEN         BINARY-LONG VALUE 16.
+      * struct sock_filter: 16-bit code, two 8-bit jumps, 32-bit k
+       01 STEER-CODE.
+      *    load the CPU's number: SKF_AD_OFF + SKF_AD_CPU
+          05 FILLER           PIC X(8) VALUE X"2000000024F0FFFF".
+      *    modulo the number of workers
+          05 FILLER           PIC X(4) VALUE X"94000000".
+          05 STEER-MOD        BINARY-LONG.
+      *    return it
+          05 FILLER           PIC X(8) VALUE X"1600000000000000".
+      * struct sock_fprog
+       01 STEER-PROG.
+          05 STEER-LEN        BINARY-DOUBLE VALUE 3.
+          05 STEER-ADDR       BINARY-DOUBLE.
        01 CPU-MASK.
           05 CPU-BYTE         BINARY-CHAR UNSIGNED OCCURS 128.
       *---------------------------------------------------------------
@@ -733,6 +756,7 @@
            END-IF
            CALL "listen" USING BY VALUE LFD BY VALUE K-BACKLOG
                 RETURNING RC
+           PERFORM STEER-CONNECTIONS
            IF URING = 1
                PERFORM ARM-ACCEPT
            ELSE
@@ -743,6 +767,15 @@
                     BY VALUE K-EPOLL-ADD BY VALUE LFD
                     BY REFERENCE EV-IN RETURNING RC
            END-IF.
+
+       STEER-CONNECTIONS.
+      *    strtol finds no digits, and stores where the text started
+           CALL "strtol" USING BY REFERENCE STEER-CODE
+                BY REFERENCE STEER-ADDR BY VALUE K-TEN
+           MOVE NCPU TO STEER-MOD
+           CALL "setsockopt" USING BY VALUE LFD BY VALUE K-SOL-SOCKET
+                BY VALUE K-ATTACH-CBPF BY REFERENCE STEER-PROG
+                BY VALUE K-FPROG-LEN RETURNING RC.
 
       *---------------------------------------------------------------
       * The event loop. From here to the answer's send, the code that

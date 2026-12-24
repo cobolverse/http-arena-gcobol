@@ -18,6 +18,10 @@ Build and checks run in CI.
   `bind`, `listen`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `accept4`, `recv`, `send`,
   `shutdown`, `close`, `fork`, `sched_getaffinity`, `syscall` (for io_uring) and `strtol`.
 - One process per CPU in the affinity mask, each with its own `SO_REUSEPORT` listener.
+  A three-instruction classic BPF program (`SO_ATTACH_REUSEPORT_CBPF`) gives a new connection
+  to the worker whose number is the CPU it came in on, modulo the workers. A worker then talks
+  to the clients on a few CPUs, and wakes them less often. Clients that all sit on one CPU
+  share one worker.
   Keep-alive and pipelining; a request split over reads is kept until the rest arrives.
 - Each process waits with io_uring where the kernel allows it: one multishot accept, one
   multishot receive per connection into a ring of 256 buffers, and the answers queued as
@@ -61,7 +65,7 @@ Measured with `perf` on a 4-CPU cloud VM, server on one CPU, with the hackathon'
 4. does the same with split, pipelined, odd and broken requests (`tests/edge.py`);
 5. times both with wrk for 10 seconds (`tests/bench.sh`), a rough comparison on a shared
    4-CPU runner, shown in the run's summary;
-6. on a manual run or a `claude/` branch, publishes the image to `ghcr.io/cobolverse/pot-gcobol`.
+6. on a manual run, publishes the image to `ghcr.io/cobolverse/pot-gcobol`.
 
 Locally: `tests/check.sh Dockerfile pot-entry entry.txt` (needs Docker and Python 3).
 
