@@ -18,13 +18,11 @@ Build and checks run in CI.
   `bind`, `listen`, `epoll_create1`, `epoll_ctl`, `epoll_wait`, `accept4`, `recv`, `send`,
   `shutdown`, `close`, `fork`, `sched_getaffinity`, `syscall` (for io_uring) and `strtol`.
 - One process per CPU in the affinity mask, each with its own `SO_REUSEPORT` listener.
-  A three-instruction classic BPF program (`SO_ATTACH_REUSEPORT_CBPF`) gives a new connection
-  to the worker whose number is the CPU it came in on, modulo the workers. A worker then talks
-  to the clients on a few CPUs, and wakes them less often. Clients that all sit on one CPU
-  share one worker.
   Keep-alive and pipelining; a request split over reads is kept until the rest arrives.
-- Each process waits with io_uring where the kernel allows it: one multishot accept, one
-  multishot receive per connection into a ring of 256 buffers, and the answers queued as
+- Each process waits with io_uring where the kernel allows it: one accept per round of the
+  loop (so a busy worker serves tens of connections at a time and the rest wait in the
+  kernel's queue, which keeps the sockets in use in the CPU's cache), one multishot receive
+  per connection into a ring of 128 buffers, and the answers queued as
   sends. One system call submits every answer and collects every request that came in. The
   rings sit in the pot's own storage (`IORING_SETUP_NO_MMAP`, Linux 6.5), so COBOL reads
   them without pointers. Elsewhere it runs a level-triggered epoll loop with the same
