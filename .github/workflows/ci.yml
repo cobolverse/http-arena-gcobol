@@ -3,6 +3,9 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
 jobs:
   pot:
     runs-on: ubuntu-24.04
@@ -14,7 +17,9 @@ jobs:
       - name: Entry pot, gcobol
         run: tests/check.sh Dockerfile pot-entry entry.txt
       - name: Same answers as GnuCOBOL, byte for byte
-        run: diff -u reference.txt entry.txt && echo "$(wc -l < entry.txt) answers match"
+        run: |
+          diff -u reference.txt entry.txt && echo "$(wc -l < entry.txt) answers match"
+          diff -u reference.txt.edge entry.txt.edge && echo "$(wc -l < entry.txt.edge) odd connections match"
       - name: Speed on this runner (rough, wrk)
         continue-on-error: true
         run: |
@@ -23,3 +28,14 @@ jobs:
           echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
           tests/bench.sh pot-reference "GnuCOBOL 3.2 (reference)"
           tests/bench.sh pot-entry "gcobol"
+      # The image HttpArena pulls. The package has to be public for that; the source stays here.
+      - name: Publish the image that passed
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/claude/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image=ghcr.io/cobolverse/pot-gcobol
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag pot-entry "$image:hackathon"
+          docker push "$image:hackathon"
+          docker inspect --format '{{index .RepoDigests 0}}' "$image:hackathon" | tee -a "$GITHUB_STEP_SUMMARY"
