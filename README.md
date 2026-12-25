@@ -19,8 +19,10 @@ Build and checks run in CI.
   `shutdown`, `close`, `fork`, `sched_getaffinity`, `syscall` (for io_uring) and `strtol`.
 - One process per CPU in the affinity mask, each with its own `SO_REUSEPORT` listener.
   Keep-alive and pipelining; a request split over reads is kept until the rest arrives.
-- Each process waits with io_uring where the kernel allows it: one multishot accept, one
-  multishot receive per connection into a ring of 256 buffers, and the answers queued as
+- Each process waits with io_uring where the kernel allows it: one accept per round of the
+  loop (so a busy worker serves tens of connections at a time and the rest wait in the
+  kernel's queue, which keeps the sockets in use in the CPU's cache), one multishot receive
+  per connection into a ring of 128 buffers, and the answers queued as
   sends. One system call submits every answer and collects every request that came in. The
   rings sit in the pot's own storage (`IORING_SETUP_NO_MMAP`, Linux 6.5), so COBOL reads
   them without pointers. Elsewhere it runs a level-triggered epoll loop with the same
@@ -61,7 +63,7 @@ Measured with `perf` on a 4-CPU cloud VM, server on one CPU, with the hackathon'
 4. does the same with split, pipelined, odd and broken requests (`tests/edge.py`);
 5. times both with wrk for 10 seconds (`tests/bench.sh`), a rough comparison on a shared
    4-CPU runner, shown in the run's summary;
-6. on a manual run or a `claude/` branch, publishes the image to `ghcr.io/cobolverse/pot-gcobol`.
+6. on a manual run, publishes the image to `ghcr.io/cobolverse/pot-gcobol`.
 
 Locally: `tests/check.sh Dockerfile pot-entry entry.txt` (needs Docker and Python 3).
 

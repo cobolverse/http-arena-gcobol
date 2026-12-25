@@ -28,9 +28,9 @@ jobs:
           echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
           tests/bench.sh pot-reference "GnuCOBOL 3.2 (reference)"
           tests/bench.sh pot-entry "gcobol"
-      # The image HttpArena pulls. The package has to be public for that; the source stays here.
+      # The image HttpArena pulls. The package is public, so this runs only when started by hand.
       - name: Publish the image that passed
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/claude/')
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

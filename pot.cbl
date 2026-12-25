@@ -85,12 +85,15 @@
        01 K-SETUP-FLAGS       BINARY-LONG VALUE 28680.
        01 K-SQ-N              BINARY-LONG VALUE 64.
        01 K-CQ-N              BINARY-LONG VALUE 128.
-       01 K-NBUF              BINARY-LONG VALUE 256.
+       01 K-NBUF              BINARY-LONG VALUE 128.
        01 K-BUF-SIZE          BINARY-LONG VALUE 4096.
+      * from one buffer to the next: five cache lines more, or every
+      * buffer's first bytes would compete for the same cache sets
+       01 K-BUF-STEP          BINARY-LONG VALUE 4416.
        01 K-ENOBUFS           BINARY-LONG VALUE -105.
       * a submission's first four bytes: opcode, flags, priority
-      * accept 13, multishot 1
-       01 K-SQE-ACCEPT        BINARY-LONG VALUE 65549.
+      * accept 13, one connection
+       01 K-SQE-ACCEPT        BINARY-LONG VALUE 13.
       * receive 27, IOSQE_BUFFER_SELECT 32, multishot 2
        01 K-SQE-RECV          BINARY-LONG VALUE 139291.
       * send 26 and close 19, IOSQE_CQE_SKIP_SUCCESS 64: only one
@@ -101,16 +104,16 @@
       * take the whole answer fails, so OB is free after the CALL
        01 K-SEND-FLAGS        BINARY-LONG VALUE 16704.
       * a page to align, then one each for the rings, the submission
-      * entries and the buffer ring, then 256 buffers of 4096
-       01 RING-AREA           PIC X(1064960).
+      * entries and the buffer ring, then 128 buffers of 4096, 4416 apart
+       01 RING-AREA           PIC X(581632).
        01 RING-BYTES REDEFINES RING-AREA.
-          05 RING-PAGE        PIC X(4096) OCCURS 260.
+          05 RING-PAGE        PIC X(4096) OCCURS 142.
        01 RING-SHORTS REDEFINES RING-AREA.
-          05 RS2              BINARY-SHORT UNSIGNED OCCURS 532480.
+          05 RS2              BINARY-SHORT UNSIGNED OCCURS 290816.
        01 RING-LONGS REDEFINES RING-AREA.
-          05 RL               BINARY-LONG OCCURS 266240.
+          05 RL               BINARY-LONG OCCURS 145408.
        01 RING-DOUBLES REDEFINES RING-AREA.
-          05 RD               BINARY-DOUBLE OCCURS 133120.
+          05 RD               BINARY-DOUBLE OCCURS 72704.
        01 URING               BINARY-LONG VALUE 0.
        01 UFD                 BINARY-LONG.
        01 U-FD                BINARY-DOUBLE.
@@ -191,8 +194,8 @@
           05 BREG-ENTRIES     BINARY-LONG UNSIGNED.
           05 FILLER           PIC X(28).
        01 BUF-TAB.
-          05 BUF-ADDR         BINARY-DOUBLE OCCURS 256.
-          05 BUF-OFF          BINARY-LONG OCCURS 256.
+          05 BUF-ADDR         BINARY-DOUBLE OCCURS 128.
+          05 BUF-OFF          BINARY-LONG OCCURS 128.
       * 0 closed, 1 open, 2 shut down and waiting for its last
       * completion
        01 CONN-STATES.
@@ -668,7 +671,7 @@
            MOVE BASE-L TO I-BTAIL
            ADD BASE-L TO I-BTAIL
            ADD 4104 TO I-BTAIL
-      *    the received bytes land in 256 buffers of 4096
+      *    the received bytes land in 128 buffers of 4096
            MOVE RING-BASE TO AREA-ADDR
            ADD 12288 TO AREA-ADDR
            MOVE ALN TO BUF-P
@@ -677,8 +680,8 @@
            PERFORM VARYING UI FROM 1 BY 1 UNTIL UI > K-NBUF
                MOVE AREA-ADDR TO BUF-ADDR(UI)
                MOVE BUF-P TO BUF-OFF(UI)
-               ADD K-BUF-SIZE TO AREA-ADDR
-               ADD K-BUF-SIZE TO BUF-P
+               ADD K-BUF-STEP TO AREA-ADDR
+               ADD K-BUF-STEP TO BUF-P
       *        a slot: the address, then the length, and the id above it
                MOVE BUF-ADDR(UI) TO RD(BX)
                ADD 1 TO BX
@@ -1604,7 +1607,10 @@
                     BY VALUE K-D0 BY VALUE K-D0 RETURNING RC
            END-IF.
 
-      *    a multishot accept on the listener
+      *    One connection for each round of the loop. A connection lasts
+      *    some number of requests, so a busy worker settles at about
+      *    that many open ones, whose sockets stay in the CPU's cache,
+      *    and the others wait in the kernel's queue.
        ARM-ACCEPT.
            PERFORM NEXT-SQE
            MOVE K-SQE-ACCEPT TO RL(SX)
