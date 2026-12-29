@@ -349,6 +349,7 @@
       * the first menu entry that is alcohol
        01 K-ALC-FIRST         BINARY-LONG VALUE 11.
        01 MENU-BODY           PIC X(256).
+       01 MJ                  BINARY-LONG.
        01 MENU-BLEN           BINARY-LONG.
        01 SCH-DATA.
           05 FILLER PIC X(36) VALUE "koffie".
@@ -493,17 +494,6 @@
                    SUBTRACT 1 FROM MV
                END-PERFORM
                MOVE MV TO SCH-LEN(MI)
-           END-PERFORM
-      *    the 406 body: the menu in the RFC's order, joined by ", "
-           MOVE 0 TO MENU-BLEN
-           PERFORM VARYING MI FROM 1 BY 1 UNTIL MI > 14
-               IF MI > 1
-                   MOVE ", " TO MENU-BODY(MENU-BLEN + 1:2)
-                   ADD 2 TO MENU-BLEN
-               END-IF
-               MOVE MENU-LEN(MI) TO MV
-               MOVE MENU-NAME(MI)(1:MV) TO MENU-BODY(MENU-BLEN + 1:MV)
-               ADD MV TO MENU-BLEN
            END-PERFORM
       *    what the parser compares a name with
            PERFORM VARYING HX FROM 1 BY 1 UNTIL HX > 400
@@ -1342,6 +1332,18 @@
        OFF-MENU.
            MOVE HEAD-406 TO OB(OPOS:71)
            ADD 71 TO OPOS
+      *    the 406 body, joined for this answer: the menu in the RFC's
+      *    order, joined by ", "
+           MOVE 0 TO MENU-BLEN
+           PERFORM VARYING MJ FROM 1 BY 1 UNTIL MJ > 14
+               IF MJ > 1
+                   MOVE ", " TO MENU-BODY(MENU-BLEN + 1:2)
+                   ADD 2 TO MENU-BLEN
+               END-IF
+               MOVE MENU-LEN(MJ) TO MV
+               MOVE MENU-NAME(MJ)(1:MV) TO MENU-BODY(MENU-BLEN + 1:MV)
+               ADD MV TO MENU-BLEN
+           END-PERFORM
            MOVE MENU-BLEN TO BLEN
            MOVE 2 TO BODY-KIND
            GO TO PUT-LENGTH.
