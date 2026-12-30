@@ -330,11 +330,6 @@
           05 MENU-NAME        PIC X(13) OCCURS 14.
        01 MENU-LENS.
           05 MENU-LEN         BINARY-LONG OCCURS 14.
-      * a name with the ", " after it, and the length of both
-       01 MENU-OUTS.
-          05 MENU-OUT         PIC X(16) OCCURS 14.
-       01 MENU-OLENS.
-          05 MENU-OLEN        BINARY-LONG OCCURS 14.
       * the first and last eight bytes of a name, or four, as numbers
        01 MENU-ENDS.
           05 MENU-END OCCURS 14.
@@ -348,8 +343,6 @@
           05 MENU-AT          BINARY-LONG OCCURS 400.
       * the first menu entry that is alcohol
        01 K-ALC-FIRST         BINARY-LONG VALUE 11.
-       01 MENU-BODY           PIC X(256).
-       01 MENU-BLEN           BINARY-LONG.
        01 SCH-DATA.
           05 FILLER PIC X(36) VALUE "koffie".
           05 FILLER PIC X(36) VALUE "q%C3%A6hv%C3%A6".
@@ -494,28 +487,12 @@
                END-PERFORM
                MOVE MV TO SCH-LEN(MI)
            END-PERFORM
-      *    the 406 body: the menu in the RFC's order, joined by ", "
-           MOVE 0 TO MENU-BLEN
-           PERFORM VARYING MI FROM 1 BY 1 UNTIL MI > 14
-               IF MI > 1
-                   MOVE ", " TO MENU-BODY(MENU-BLEN + 1:2)
-                   ADD 2 TO MENU-BLEN
-               END-IF
-               MOVE MENU-LEN(MI) TO MV
-               MOVE MENU-NAME(MI)(1:MV) TO MENU-BODY(MENU-BLEN + 1:MV)
-               ADD MV TO MENU-BLEN
-           END-PERFORM
       *    what the parser compares a name with
            PERFORM VARYING HX FROM 1 BY 1 UNTIL HX > 400
                MOVE 0 TO MENU-AT(HX)
            END-PERFORM
            PERFORM VARYING MI FROM 1 BY 1 UNTIL MI > 14
                MOVE MENU-LEN(MI) TO MV
-               MOVE SPACES TO MENU-OUT(MI)
-               MOVE MENU-NAME(MI)(1:MV) TO MENU-OUT(MI)(1:MV)
-               MOVE ", " TO MENU-OUT(MI)(MV + 1:2)
-               MOVE MV TO MENU-OLEN(MI)
-               ADD 2 TO MENU-OLEN(MI)
                MOVE MENU-NAME(MI)(1:1) TO BYTE-X
                MOVE MV TO HX
                MULTIPLY 7 BY HX
@@ -1288,7 +1265,8 @@
                IF KM >= K-ALC-FIRST
                    MOVE 1 TO ALCOHOL
                END-IF
-               ADD MENU-OLEN(KM) TO BLEN
+               ADD MENU-LEN(KM) TO BLEN
+               ADD 2 TO BLEN
       *        into its place: heaviest first, equal weights in the
       *        order they came
                ADD 1 TO NI
@@ -1342,7 +1320,13 @@
        OFF-MENU.
            MOVE HEAD-406 TO OB(OPOS:71)
            ADD 71 TO OPOS
-           MOVE MENU-BLEN TO BLEN
+      *    compute the 406 menu length for this request
+           MOVE 0 TO BLEN
+           PERFORM VARYING II FROM 1 BY 1 UNTIL II > 14
+               ADD MENU-LEN(II) TO BLEN
+               ADD 2 TO BLEN
+           END-PERFORM
+           SUBTRACT 2 FROM BLEN
            MOVE 2 TO BODY-KIND
            GO TO PUT-LENGTH.
 
@@ -1388,14 +1372,18 @@
            MOVE HEAD-END TO OB(OPOS:4)
            ADD 4 TO OPOS
            IF BODY-KIND = 5
-      *        each name with its ", "; the next one or the next
-      *        answer overwrites what is too much
+      *        write each name and separator now. The next name
+      *        overwrites padding; only BLEN body bytes are sent.
                MOVE OPOS TO P
                MOVE 1 TO II
                PERFORM UNTIL II > NI
                    MOVE IT-M(II) TO KM
-                   MOVE MENU-OUT(KM) TO OB(P:16)
-                   ADD MENU-OLEN(KM) TO P
+                   MOVE MENU-NAME(KM) TO OB(P:13)
+                   ADD MENU-LEN(KM) TO P
+                   MOVE 44 TO OBN(P)
+                   ADD 1 TO P
+                   MOVE 32 TO OBN(P)
+                   ADD 1 TO P
                    ADD 1 TO II
                END-PERFORM
            ELSE
@@ -1403,7 +1391,16 @@
                    MOVE TEAPOT-BODY TO OB(OPOS:15)
                END-IF
                IF BODY-KIND = 2
-                   MOVE MENU-BODY(1:BLEN) TO OB(OPOS:BLEN)
+      *            serialize all menu names for this 406 now
+                   MOVE OPOS TO P
+                   PERFORM VARYING II FROM 1 BY 1 UNTIL II > 14
+                       MOVE MENU-NAME(II) TO OB(P:13)
+                       ADD MENU-LEN(II) TO P
+                       MOVE 44 TO OBN(P)
+                       ADD 1 TO P
+                       MOVE 32 TO OBN(P)
+                       ADD 1 TO P
+                   END-PERFORM
                END-IF
                IF BODY-KIND = 3
                    MOVE STOP-BODY TO OB(OPOS:7)
